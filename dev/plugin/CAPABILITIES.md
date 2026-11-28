@@ -1,6 +1,6 @@
 # 插件能力清单
 
-“支持”指当前已实现的接缝，不意味着任意旧版桌面包都具有该能力。Host API 1.0.0 之外还需核对实际发行版本。入口与签名见 [接口参考](REFERENCE.md)，执行步骤见 [开发手册](GUIDE.md)。
+“支持”指当前已实现的接缝，不意味着任意旧版桌面包都具有该能力。本页基于 Host API 1.3 / Client SDK 1.6。Capability 的版本单独声明，目标桌面包和活动插件组合也要提供对应能力。入口与签名见 [接口参考](REFERENCE.md)，执行步骤见 [开发手册](GUIDE.md)。
 
 ## 1. 运行方式
 
@@ -34,7 +34,23 @@
 
 ## 3. 宿主业务扩展点
 
-这些是**特定服务协议**，并非通用 SDK 已经内置的全部实现。下列路径为 Host 源码定位，公开包不包含这些模块。
+Python 业务契约可从 [附带的 SDK](SDK.md#python-公共-sdk) 查阅。以下列出主要接缝及实际用途；其中 Host 私有实现路径仅供有对应源码的维护者定位。
+
+| 接缝 | 版本化入口 / SDK 模块 | 插件可做什么 |
+| --- | --- | --- |
+| HTTP 就绪通知 | Host ≥1.2 · `events.HOST_HTTP_READY` | 订阅 `host.http-ready.v1`，在 HTTP 就绪后建立插件自己的连接；回调持有代际租约，插件负责重试与清理 |
+| 共享 PostgreSQL | Host ≥1.1 · `host.database/postgresql/1` · `postgres` | 可信进程内插件借用事务，使用命名参数，管理专用 Schema、迁移和查询 |
+| 角色引用和配置 | Host ≥1.3 · `host.service/agent-profile-references/1`、`agent.profile-settings/<plugin-id>/1` · `agent_profiles` | 角色外键、同一事务提交插件配置；保存和删除事件在提交后发出，payload 为 `{"agent_id": int}` |
+| 圆桌会话与回复 | `host.service/roundtable-{sessions,interjections,recruitment,replies}/1` · `roundtable_sessions`、`roundtable_replies` | 列出快照、发消息、插话、招募、按接收端取最终结果并确认回执；投递插件提供 `roundtable.reply-destination/<plugin-id>/1` 验证目标 |
+| 执行图 | `host.service/execution-graph/1`、`host.service/execution-graph-planning/1` · `execution_graph` | 读取运行拓扑和事件、暂停/恢复/取消、预演并提交派发计划 |
+| SOP 自动化 | `automation*` 模块中的版本化契约 | 使用 Host 的定义、运行、修订和复核服务，贡献触发器、活动节点、数据源/动作、调度计时与投递目标 |
+| 多维表与复盘 | `multitable/*`、`host.service/review-discovery/1`、`host.service/record-actions/1` · `multitable`、`review` | 通过活动 Provider 查询目录和记录、执行行操作，或消费 Host 复盘发现和记录动作；过滤使用结构化条件 |
+| 技能与内置 MCP | `host.service/system-skills/1`、`host.service/skill-assets/1`、`host.service/skill-library/{1,2,3,4}`、`host.builtin-mcp/<plugin-id>/{1,2}` · `skills` | 登记包内技能、访问技能库，通过 MCP v2 提供连接配置与任务说明 |
+| Runtime 配置来源 | `runtime.config-source/<id>/1`、`host.service/runtime-accounts/1` · `config_sources` | 由插件描述账号配置选择与生成原生 Runtime 配置，Host 管理稳定账号引用 |
+
+角色编辑器组合使用 Host 1.3 和 Client SDK 1.6。后端在 Manifest 声明并提供 `agent.profile-settings/<plugin-id>/1`，实现 `AgentProfileSettingsV1.save(tx, *, agent_id, settings)`；客户端声明 `agent.profile-editor.v1` 并注册 `{ kind: "agent-profile-editor", api: 1, ... }`，用 `setSettings(value)` 提交插件草稿。Host 在当前代际调用后端，角色与插件配置同一事务保存。
+
+其他业务接缝也有实际宿主消费者：
 
 | 接缝 | Capability / 接口 | 能做什么 | 实现与参考 |
 | --- | --- | --- | --- |
@@ -49,7 +65,7 @@
 
 以上契约并不让插件通过 Registry 随意绕过业务授权。声明 `provides/requires` 表达结构依赖，不等于授予模型密钥、数据库、文件或网络权限。
 
-当前没有独立、稳定的通用 SDK 用于注册任意检索器、embedding、reranker、任意数据库表或任意宿主菜单。可以在自有 Gateway / 面板实现业务，若要替换 Host 既有流程，需先找到真实消费者契约；不能编造 `register_retriever()`、`context.db`、`context.llm` 或 `context.fs`。
+当前没有独立、稳定的通用 SDK 用于注册任意检索器、embedding、reranker 或任意宿主菜单。可以在自有 Gateway / 面板实现业务，若要替换 Host 既有流程，需先找到真实消费者契约；不能编造 `register_retriever()`、`context.db`、`context.llm` 或 `context.fs`。
 
 ## 4. 浏览器 SDK 能力
 
@@ -65,6 +81,7 @@
 | context.events.isConnected | 可选的连接状态读取 | 检查存在后调用；需要重新读取权威状态 |
 | context.resources.read / invalidate | 资源读取缓存与失效 | key 应含插件等必要上下文；不要跨用户混用 |
 | context.scope.signal / add | 活动上下文取消和清理 | 监听、timer、外部订阅登记清理；普通组件 effect 也要 cleanup |
+| context.notices.show | 宿主通知浮层 | Client SDK ≥1.4；警告和错误由用户关闭 |
 | context.dock.activate / close | 右侧面板开关 | 与注册的 dock contribution ID 配合 |
 | context.recovery.get / set / clear | 按 contextKey/schemaVersion 恢复草稿 | 面向 UI 换代恢复，不是数据库或永久存储保证 |
 | useExternalSnapshot | 订阅外部状态源 | getSnapshot 在无变化时应返回同一引用 |
@@ -79,11 +96,15 @@ Slot 是 Manifest 允许请求的挂载词汇；kind 是组件注册形式，不
 | Manifest slots | 注册的 contribution kind | 常见用途 |
 | --- | --- | --- |
 | global.navigation | navigation | 主导航入口；配 viewId |
+| roundtable.toolbar.v1 | navigation | 会话工具栏入口，Client SDK ≥1.5；声明页面和导航贡献的 slot |
 | global.workspace | workspace | 主体页面，配同一 viewId + component |
 | right-dock.tabs + right-dock.panel | dock-panel | 右侧 dock 标签与面板，需要同时声明两项 |
 | global-overlay | settings-section | 设置区组件；具体呈现需宿主消费者支持 |
 | execution-detail.panel | execution-detail | 回合执行明细，按 runtimes 认领，可 replace |
 | roundtable.workbench | panel，slot="roundtable.workbench" | 圆桌业务面板，支持 layout/toolbar 等字段 |
+| composer.input.v1 | composer-input，api: 1 | 为聚焦输入框提供同步文本替换，插件负责释放输入会话 |
+| composer.preview.v1 | composer-preview，api: 1 | Client SDK ≥1.2，读取聚焦输入框正文和选区，失焦或停用时卸载 |
+| agent.profile-editor.v1 | agent-profile-editor，api: 1 | Host ≥1.3 / Client SDK ≥1.6，编辑角色插件设置草稿 |
 
 SDK 还定义 message-action（command 字段），当前注册校验没有固定 Slot 要求；不能据此承诺每个宿主界面都有消息动作呈现。自定义字符串 Slot 目前会被 Manifest 校验器拒绝；不能凭空声明新布局区域。`panel` 的 slot 也必须是宿主真正挂载且清单允许的 Slot。
 
@@ -123,7 +144,10 @@ Panel 接收 `context`、`visible`，可选 presentation/singleColumn；执行�
 | obsidian-bridge | 外部笔记引用、工作目录来源、完整消息发送 |
 | summary-index | 后端业务页面与旧控制台 React fragment 桥接 |
 | document-relations | 文档关系业务 UI 与插件接口 |
-| roundtable-scene | 工厂入口、多文件实现包 |
+| guild-citadel | 角色设置、角色引用、会话工具栏、分厅与执行图 |
+| automation-canvas | SOP 画布、执行、触发器与数据源 |
+| multitable | 共享 PostgreSQL 事务和 Schema 所有权、多维表查询与数据动作 |
+| skill-manager | Host 技能库、受管资产与工作台 |
+| latex-suite | 文本输入贡献、预览与插件界面 |
 | desktop-pet | 本地桌面 UI 与专用配置 |
 | mobile-tunnel | 手机访问入口、连接资源生命周期 |
-| im-bridge | 即时通信平台接入、配置与后台连接 |

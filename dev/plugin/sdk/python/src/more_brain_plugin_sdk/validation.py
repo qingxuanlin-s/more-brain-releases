@@ -1,5 +1,6 @@
 """仅静态检查插件制品；从不 import 或执行插件入口。"""
 
+import json
 from pathlib import Path
 
 from .manifest import ManifestError, PluginManifest, parse_manifest_toml
@@ -24,4 +25,11 @@ def validate_plugin_directory(root: str | Path) -> PluginManifest:
     if manifest.client is not None:
         for relative in (manifest.client.entry, *manifest.client.styles):
             _artifact_file(directory, relative)
+    if manifest.settings_schema is not None:
+        try:
+            schema = json.loads(_artifact_file(directory, manifest.settings_schema).read_text("utf-8"))
+        except (ValueError, UnicodeError) as exc:
+            raise ManifestError("插件配置 Schema 必须是有效 JSON") from exc
+        if not isinstance(schema, dict):
+            raise ManifestError("插件配置 Schema 必须是 JSON 对象")
     return manifest

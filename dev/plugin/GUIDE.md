@@ -9,7 +9,7 @@
 | 需求 | 复制目录 | 最后得到什么 |
 | --- | --- | --- |
 | 自定义工具、接口、业务逻辑 | `demos/hello-backend` | Python + JSON Gateway + Capability |
-| 增加主导航和 React 页面 | `demos/hello-react` | Python Gateway + 浏览器 React ESM |
+| 增加会话工具栏入口和 React 页面 | `demos/hello-react` | Python Gateway + 浏览器 React ESM |
 | 依赖另一个插件提供的服务 | `demos/echo-consumer` | `requires` + `context.require()` |
 | 只需 JSON / 文本且想放到子进程 | `demos/hello-process` | 当前受限的映射协议 |
 
@@ -32,7 +32,7 @@ source .venv/bin/activate
 python -m more_brain_plugin_sdk validate /tmp/my-plugin
 ```
 
-在 Host 源码仓库时，SDK 在仓库根的 `sdk/python`，从 `dev/plugin` 应使用 `../../sdk/python`。也可以先在仓库根安装。SDK 只依赖标准库；其构建工具由 pip 在安装时准备。离线环境需事先准备 SDK wheel 及所需构建依赖。SDK 尚未上传 PyPI，不要假定直接按包名安装可用。
+SDK 只依赖标准库；其构建工具由 pip 在安装时准备。离线环境需事先准备 SDK wheel 及所需构建依赖。SDK 尚未上传 PyPI，不要假定直接按包名安装可用。
 
 静态校验不执行插件代码，检查 Manifest、Host / Client SDK 范围、入口语法、文件和 dist 存在性。它不证明依赖可导入、工厂正确、业务正确、健康检查通过或目标 Host 支持全部特性。
 
@@ -94,9 +94,9 @@ curl -fsS http://127.0.0.1:8000/api/plugins/my-plugin/gateway/status
 
 ```bash
 cd sdk/client
-npm install
+npm ci
 cd ../../demos/hello-react/client
-npm install
+npm ci
 npm run typecheck
 npm run build
 cd ../../..
@@ -104,9 +104,9 @@ python tools/check.py --require-client
 python tools/pack.py demos/hello-react
 ```
 
-在 Host 源码中，客户端 SDK 的类型依赖由 `frontend/node_modules` 提供；先在 frontend 安装其依赖，然后直接进入 demo 的 client 执行安装和构建。导出工具会调整 `client/sdk.d.ts`，让公开包引用自己的 SDK。把 demo 复制到其他地方后也需修正这个相对路径。
+`client/sdk.d.ts` 指向公开包内的 SDK。将 demo 复制到其他路径时，请更新此文件中的相对路径。
 
-客户端入口 `export default { activate(context) { ... } }`。`activate` 注册贡献，不直接访问宿主私有 DOM、不自己 `createRoot()`。新主页面通常注册同一个 `viewId` 的 navigation 和 workspace；Manifest 同时声明 `global.navigation` 和 `global.workspace`。
+客户端入口 `export default { activate(context) { ... } }`。`activate` 注册贡献，不直接访问宿主私有 DOM、不自己 `createRoot()`。新页面注册同一个 `viewId` 的 navigation 和 workspace，在 Manifest 的 `[[client.pages]]` 声明该页面，Host 可按需加载。侧栏默认用 `global.navigation`。会话工具栏用 `roundtable.toolbar.v1`，在 `client.slots`、`client.pages[].slot`、navigation 贡献三处一致声明，并要求 Client SDK 1.5 或更高。两种入口的页面组件都声明 `global.workspace`。示例展示从工具栏打开页面，以及用 `context.notices.show()` 调用宿主通知。
 
 客户端与后端用 `context.api.request("echo?text=...")` 通信，自动构造当前插件 Gateway URL 并携带 `X-Plugin-Generation`。不要硬编码 generation，不将后端 Provider 对象传入前端。需要写入 JSON 时显式设置 `method`、`Content-Type` 和 `body`；不要把 GET 当作修改接口。
 
@@ -133,13 +133,32 @@ Provider 在 Manifest 声明 `[[provides]]`，prepare 中调用 `context.provide
 - MCP：`host.mcp/<plugin-id>/1`，Provider 提供 ASGI `app`，Host 挂载 `/plugin-mcp/{id}/`；当前仅进程内。
 - 模型目录消费：`host.service/llm-models/1`，有版本化 Host service 协议。
 
-这些业务类型还没有全部抽离到通用 SDK。公开包不含 Host 私有业务模块；开发这类插件需先取得目标 Host 对应的契约说明或兼容源码，不能在 agent 中猜方法签名。通用 Gateway/React/自定义 Capability demo 可以完全仓外开发。具体能力及源码定位见 [能力清单](CAPABILITIES.md)。
+角色配置、圆桌会话、执行图、SOP、多维表、技能等可以直接使用 [Python SDK 的业务契约](SDK.md#python-公共-sdk)。上述 LLM/Runtime 等接入仍有 Host 专用类型。公开包不含 Host 私有业务模块；开发这类插件需先取得目标 Host 对应的契约说明或兼容源码，不能在 agent 中猜方法签名。通用 Gateway/React/自定义 Capability demo 可以完全仓外开发。具体能力及源码定位见 [能力清单](CAPABILITIES.md)。
 
 ## 4. 配置、资源和持久化
 
 `context.config` 是本次组合 Row 的配置。准备期间校验字段和范围，非法值应令候选失败；不要等到发布后才发现必需配置错误。`config.json` 是安装容器的私有配置文件，管理 API 可读写，但不会自动合并进所有 Row，插件必须主动定义读取、合并和优先级。
 
-凭据放插件私有凭据存储，避免进入 Manifest、Profile、URL、前端 bundle 或日志。目录会升级、备份、卸载，不适合作为唯一业务数据存储位置。通用 SDK 没有内置 SQL/文件/密钥 API；使用自己的依赖或有文档的 Host 契约，明确状态目录和迁移策略。
+凭据放插件私有凭据存储，避免进入 Manifest、Profile、URL、前端 bundle 或日志。目录会升级、备份、卸载，不适合作为唯一业务数据存储位置。可信进程内插件可声明 `host.database/postgresql/1` 并使用 SDK 的 `POSTGRES_POOL_V1` 借用事务。插件负责专用 Schema、迁移和查询。SQL 用 `:name` 参数，事务在退出时提交，异常或取消时回滚；整个事务必须处于活动调用的 generation lease 内。将 `plugin.host_api` 声明为 `>=1.1,<2.0` 或满足插件其他所需能力的更高版本。
+
+```toml
+[[requires]]
+kind = "host.database"
+name = "postgresql"
+api = 1
+```
+
+```python
+from more_brain_plugin_sdk.postgres import POSTGRES_POOL_V1, PostgresPoolV1
+
+# 在 prepare 中解析声明的依赖。
+pool: PostgresPoolV1 = context.require(POSTGRES_POOL_V1)
+# 在持有代际租约的异步 handler 中查询插件自有表。
+async with pool.transaction(read_only=True) as tx:
+    rows = await tx.fetch(
+        "SELECT title FROM my_plugin.items WHERE id = :id", {"id": item_id},
+    )
+```
 
 有资源需要回收时，在 prepare 成功获取后立即登记：
 

@@ -10,10 +10,11 @@
 插件用途：<具体用户操作与结果>
 永久 ID：<小写 kebab-case>
 目标 Host 发行版本：<实际版本，未知则记录并核对>
-UI 入口：<无 / 主导航 workspace / 右 dock / 圆桌 workbench / 执行明细>
+UI 入口：<无 / 侧栏 workspace / 会话工具栏 / 右 dock / 圆桌 workbench / 执行明细 / 角色编辑>
 配置字段：<字段、类型、默认值、秘密存放方式>
 数据来源与存储：<API / 文件 / 自有数据库，明确读写>
 依赖能力：<kind/name/api，必需或可选>
+最低 Host API / Client SDK：<按实际使用的接缝填写>
 交付目录：<路径>
 
 先以 dev/plugin/README.md 为入口，选最接近的 demo，按现有 SDK 实现。
@@ -30,7 +31,7 @@ UI 入口：<无 / 主导航 workspace / 右 dock / 圆桌 workbench / 执行明
 3. 同步修改 Manifest ID、Python id、能力声明、UI/command ID、viewId 和 URL。同步 factory 每次返回新实例；通用类型从 SDK 导入。
 4. 后端只注册 Context 贡献，不 import app.main/app.bootstrap、不修改全局 Router/Host 模板、不导入另一个插件实现。专用 LLM/Runtime 契约先取得对应版本定义。
 5. prepare 建资源并立即登记 effects，后台消费等 is_active；实现输入校验、取消、错误状态和配置校验。不要在 import/构造中启动任何外部资源。
-6. UI 使用真实 SDK 类型，不伪造 .d.ts 接口；修正 SDK 路径，ESM external React/React DOM/SDK；Slot/command 与清单一致，所有异步操作清理。
+6. UI 使用真实 SDK 类型，不伪造 .d.ts 接口；修正 SDK 路径，ESM external React/React DOM/SDK；Slot、页面、command 与清单一致，所有异步操作清理。
 7. 在仓外开发环境安装 SDK。执行 validate、Python 语法检查、UI typecheck/build、必要业务验证、pack，查看 ZIP 内容和 SHA256。
 8. 生成用户可读的 README，包括配置、安装启用、Profile、API、存储、依赖、限制、升级与卸载。报告目标 Host 验收边界。
 

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Mapping
 
+HOST_HTTP_READY = "host.http-ready.v1"
+
 
 @dataclass(frozen=True, slots=True)
 class LiveEvent:

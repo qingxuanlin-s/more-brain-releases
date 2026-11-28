@@ -54,11 +54,38 @@ export type PluginPanelProps = {
   singleColumn?: boolean;
 };
 
+/** Client SDK 1.6：草稿随角色表单提交，由同名后端 Capability 保存。 */
+export type AgentProfileEditorProps = {
+  context: PluginContext;
+  profileId: number | null;
+  character: string;
+  runtime: string;
+  setSettings(value: unknown): void;
+};
+
 type ContributionMeta = {
   id: string;
   label: string;
   order?: number;
   icon?: string;
+  /** Client SDK 1.3：由插件提供图标组件，宿主按当前主题显示。 */
+  iconComponent?: ComponentType;
+};
+
+/** composer.input.v1：纯文本输入能力；同步返回替换结果，不持有宿主 DOM。 */
+export type ComposerInputState = {
+  value: string;
+  selectionStart: number;
+  selectionEnd: number;
+};
+export type ComposerInputResult = ComposerInputState;
+/** composer.preview.v1：只读正文与选区；宿主仅在输入框聚焦且可编辑时挂载。 */
+export type ComposerPreviewProps = { state: ComposerInputState };
+export type ComposerInputSession = {
+  change(state: ComposerInputState, event: { previousValue: string; inputType: string; composing: boolean }): ComposerInputResult | null;
+  keydown(state: ComposerInputState, event: { key: string; shift: boolean; mod: boolean; alt: boolean }): ComposerInputResult | null;
+  paste(state: ComposerInputState, text: string): ComposerInputResult | null;
+  dispose(): void;
 };
 
 /**
@@ -85,12 +112,18 @@ export type ExecutionDetailProps = {
   detail: ExecutionDetailContext;
 };
 
+/** Client SDK 1.5：页面入口可以由会话工具栏承载，默认沿用侧栏。 */
+export type NavigationSlot = "global.navigation" | "roundtable.toolbar.v1";
+
 export type UiContribution = ContributionMeta & (
-  | { kind: "navigation"; viewId: string }
+  | { kind: "composer-input"; api: 1; create(): ComposerInputSession }
+  | { kind: "composer-preview"; api: 1; component: ComponentType<ComposerPreviewProps> }
+  | { kind: "navigation"; viewId: string; slot?: NavigationSlot }
   | { kind: "workspace"; viewId: string; component: ComponentType<PluginPanelProps> }
   | { kind: "dock-panel"; component: ComponentType<PluginPanelProps> }
   | { kind: "message-action"; command: string }
   | { kind: "settings-section"; component: ComponentType<PluginPanelProps> }
+  | { kind: "agent-profile-editor"; api: 1; component: ComponentType<AgentProfileEditorProps> }
   | {
       kind: "execution-detail";
       component: ComponentType<ExecutionDetailProps>;
@@ -157,6 +190,8 @@ export type PluginContext = {
   readonly scope: PluginScope;
   readonly api: ApiClient;
   readonly resources: ResourceClient;
+  /** Client SDK 1.4：宿主统一通知浮层，警告和错误由用户关闭。 */
+  readonly notices: { show(message: string, level?: "info" | "success" | "warning" | "error"): void };
   ui: { register(contribution: UiContribution): () => void };
   commands: {
     register<Request, Result>(id: string, handler: CommandHandler<Request, Result>): () => void;
@@ -201,3 +236,7 @@ export { registerComposerWorkspaceSource, useComposerWorkspaceSources } from "./
 export type { ComposerWorkspaceSource } from "./composer-workspace";
 export { ROUNDTABLE_MESSAGE_REQUEST_EVENT, requestRoundtableMessage } from "./roundtable-message";
 export type { RoundtableMessageRequest } from "./roundtable-message";
+export { LoadingState } from "./loading-state";
+export type { LoadingSkeleton, LoadingStateProps, LoadingVariant } from "./loading-state";
+export { PluginMarkdown, renderPluginMarkdown } from "./markdown";
+export type { PluginMarkdownProps } from "./markdown";

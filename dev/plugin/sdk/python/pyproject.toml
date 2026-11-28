@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "more-brain-plugin-sdk"
-version = "1.0.0"
+version = "1.3.0"
 description = "More Brain Python 插件的公共契约与静态校验工具"
 readme = "README.md"
 requires-python = ">=3.11"

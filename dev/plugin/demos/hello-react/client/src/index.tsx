@@ -36,6 +36,7 @@ function HelloPanel({ context, visible }: PluginPanelProps) {
       context.recovery.set("echo-draft", 1, value);
     }} /></p>
     <p role="status">{result}</p>
+    <button type="button" onClick={() => context.notices.show(result)}>发送通知</button>
   </section>;
 }
 
@@ -44,7 +45,7 @@ const plugin: ClientPlugin = {
     context.commands.register<string, Echo>(COMMAND, (text, { signal }) =>
       context.api.request<Echo>(`echo?text=${encodeURIComponent(text)}`, { signal }));
     context.ui.register({ kind: "navigation", id: "demo-hello-react.nav",
-      viewId: "demo-hello-react", label: "React 开发示例", order: 900 });
+      viewId: "demo-hello-react", slot: "roundtable.toolbar.v1", label: "React 开发示例", order: 900 });
     context.ui.register({ kind: "workspace", id: "demo-hello-react.workspace",
       viewId: "demo-hello-react", label: "React 开发示例", component: HelloPanel });
   },

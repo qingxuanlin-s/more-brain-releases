@@ -1,6 +1,6 @@
 # More Brain 插件开发中心
 
-这里面向第一次开发插件的人和 coding agent：复制 demo → 检查 → 打包 → 在 More Brain 中导入。**资料以 2026-10-26 核对的源码为准**，Host API / Client SDK API 为 `1.0.0`，Python SDK 为 `1.0.0`。目标桌面版本必须包含这一版插件 SDK；API 范围相同不保证旧桌面版具备全部功能。
+这里面向第一次开发插件的人和 coding agent：复制 demo → 检查 → 打包 → 在 More Brain 中导入。当前源码基线为 Host API `1.3.0`、Client SDK API `1.6.0`、Python SDK `1.3.0`。按 [能力清单](CAPABILITIES.md) 为插件声明所需的最低版本，并核对目标桌面版是否提供相应 Capability。
 
 公开发行入口：[more-brain-releases](https://github.com/qingxuanlin-s/more-brain-releases)。安装包以其 Releases 实际附件为准。这个公开仓库不包含 Host 源码；不要把私有应用源码作为开发插件的前提。
 
@@ -16,22 +16,13 @@
 | 交给 agent 直接执行 | [Agent 开发任务模板](AGENT.md) |
 | 查看已验证内容与验收边界 | [验证记录](VALIDATION.md) |
 | 最小后端与配置、JSON 接口、Capability | [hello-backend](demos/hello-backend/) |
-| React 页面、命令、恢复草稿、后端调用 | [hello-react](demos/hello-react/) |
+| 会话工具栏页面、通知、命令、恢复草稿、后端调用 | [hello-react](demos/hello-react/) |
 | 通过版本化能力调用另一插件 | [echo-consumer](demos/echo-consumer/) |
 | 受限 Python 子进程协议 | [hello-process](demos/hello-process/) |
 
-## 两种开发环境
+## 本地开发
 
-**在 Host 源码仓库中**，工作目录为仓库根目录：
-
-```bash
-python3 -m venv dev/plugin/.venv
-dev/plugin/.venv/bin/python -m pip install -e sdk/python
-dev/plugin/.venv/bin/python dev/plugin/tools/check.py
-dev/plugin/.venv/bin/python dev/plugin/tools/pack.py dev/plugin/demos/hello-backend
-```
-
-**拿到公开开发资料包后**，`dev/plugin` 内含导出时附带的 `sdk/python` 和 `sdk/client`，不需要 Host 源码。从 `dev/plugin` 运行：
+公开目录附带 `sdk/python` 和 `sdk/client`，可独立开发插件。从发布仓库的 `dev/plugin` 运行：
 
 ```bash
 python3 -m venv .venv
@@ -46,15 +37,15 @@ python3 -m venv .venv
 
 ## 发布公开开发资料
 
-维护者在 Host 源码仓库根目录执行：
+维护者在发布仓库根目录执行：
 
 ```bash
-python3 dev/plugin/tools/export.py --output /tmp/more-brain-plugin-kit
+python3 dev/plugin/tools/export.py --host-root /path/to/more-rag --output /tmp/more-brain-plugin-kit
 ```
 
 得到 `/tmp/more-brain-plugin-kit/dev/plugin/`：文档、demo、工具、独立 Python SDK 和浏览器 SDK 源码。该目录可整体放进公开发布仓库的 `dev/plugin/`。导出使用白名单，只复制插件开发所需 SDK，不复制 `app/`、凭据、运行配置或数据库；SDK 示例文档会换成公开开发包说明，避免依赖私有文档链接。
 
-公开包 SDK 的位置：`sdk/python/src/more_brain_plugin_sdk/` 是完整 Python 公共包，`sdk/client/` 是完整浏览器 SDK TypeScript 源码。Host 源码仓库中复用原有 SDK，导出时再附入开发中心；不手工维护第二套实现。浏览器 SDK 附带类型依赖安装配置，仍通过宿主 import map 在运行时共享，不是已发布到 npm 的独立运行包。
+公开包 SDK 的位置：`sdk/python/src/more_brain_plugin_sdk/` 是完整 Python 公共包，`sdk/client/` 是完整浏览器 SDK TypeScript 源码。公开 SDK 从指定 Host 源码导出。浏览器 SDK 附带类型依赖安装配置，仍通过宿主 import map 在运行时共享，不是已发布到 npm 的独立运行包。
 
 导出工具不提交或推送 Git，不上传 Release。SDK 文件从当前实现导出，避免手工维护两套协议。公开目录生成后应按 [开发手册的发布检查](GUIDE.md#7-交付检查) 在仓外验证，再与目标 Host 一同发布。
 

@@ -109,9 +109,9 @@ Gateway 的 lease 覆盖 handler 求值，不应由此推断任意 StreamingResp
 ## 7. 浏览器如何加载 ESM
 
 1. Host 发布当前客户端 Registry 描述，包括 ID、version、字符串 generationId、artifactDigest、entryUrl、cssUrls、slots、commands 和客户端依赖。
-2. ClientRuntime 比较当前实例与描述，按客户端依赖准备候选；未变化的实例可以保留。
+2. 带 `client.pages` 的插件可先展示静态入口，打开页面时再加载对应制品。ClientRuntime 按客户端依赖准备候选；未变化的实例可以保留。
 3. 读取 CSS，`import(entryUrl)`，要求 default export 具有 activate 方法。
-4. 创建带 scope/api/ui/commands/services/events/recovery 的 Context，调用 activate。注册时校验 contribution ID、Manifest slots 和 commands 等。
+4. 创建带 scope/api/ui/commands/services/events/recovery/notices 的 Context，调用 activate。注册时校验 contribution ID、Manifest slots 和 commands 等。
 5. 候选成功后发布贡献、替换旧实例；失败清理候选，保留可恢复状态和旧客户端贡献。后端可能已经换代，旧客户端请求可遇到 409，这不意味着两端拥有分布式原子切换。
 6. 卸载时 scope abort，运行清理、移除贡献。组件自己的 effect 也应清理监听和请求。
 

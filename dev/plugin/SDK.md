@@ -4,7 +4,7 @@
 
 ## Python 公共 SDK
 
-路径：`sdk/python/`，包名 `more-brain-plugin-sdk`，导入名 `more_brain_plugin_sdk`。要求 Python 3.11+，当前版本 1.0.0，无第三方运行依赖。
+路径：`sdk/python/`，包名 `more-brain-plugin-sdk`，导入名 `more_brain_plugin_sdk`。要求 Python 3.11+，当前版本 1.3.0，无第三方运行依赖。
 
 ```bash
 python -m pip install -e sdk/python
@@ -26,6 +26,17 @@ python -m more_brain_plugin_sdk validate demos/hello-backend
 
 这个包不包含 Host 的 Registry、数据库、FastAPI 服务或业务 Runtime/LLM 实现。Context 是 Protocol，具体对象由 Host 提供。validate 只做静态检查，不执行插件。详见 [接口参考](REFERENCE.md)。
 
+| 业务契约模块 | 公开用途 |
+| --- | --- |
+| `agent_profiles`、`postgres` | 角色插件配置、稳定角色外键与共享 PostgreSQL 事务 |
+| `roundtable_sessions`、`roundtable_replies` | 会话总览、插话、招募、最终回复与投递回执 |
+| `execution_graph` | 执行图投影、控制、计划预演与提交 |
+| `automation*` | SOP 定义、运行、节点、触发器、数据动作、投递与人工复核 |
+| `multitable`、`review` | 多维表目录、记录、查询、动作及复盘 |
+| `skills`、`config_sources` | 技能目录、随包技能、内置 MCP、Runtime 账号配置来源 |
+
+从相应子模块导入 CapabilityKey 常量、协议或数据类。按目标 Host 选择签名，在 Manifest 中声明精确的 `kind/name/api`。内置或可选插件提供的能力还取决于部署组合。
+
 SDK 源码可用 hatchling 构建 wheel/sdist；尚未承诺上传 PyPI。安装使用目录或实际分发的 wheel，不假设公共包名已经可在线下载。目标 Host 也需要带上这版 SDK。
 
 ## 浏览器 TypeScript / React SDK
@@ -34,7 +45,7 @@ SDK 源码可用 hatchling 构建 wheel/sdist；尚未承诺上传 PyPI。安装
 
 ```bash
 cd sdk/client
-npm install
+npm ci
 ```
 
 业务项目通过 TypeScript paths 或 demo 的 `sdk.d.ts` 转发，读取这里的真实类型：
@@ -57,9 +68,11 @@ import type { ClientPlugin, PluginContext, PluginPanelProps } from "@more-brain/
 | 输入引用 | registerComposerReferenceSource、useComposerReferenceSources 及引用类型 |
 | 工作目录 | registerComposerWorkspaceSource、useComposerWorkspaceSources 及来源类型 |
 | 完整消息 | requestRoundtableMessage、ROUNDTABLE_MESSAGE_REQUEST_EVENT、RoundtableMessageRequest |
+| UI 辅助 | LoadingState、PluginMarkdown、renderPluginMarkdown |
+| 新增挂载点 | NavigationSlot、AgentProfileEditorProps、ComposerInputSession、ComposerPreviewProps |
 | React | 宿主共享的 React 导出 |
 
-具体参数以附带的 `.ts` 源码为准；复制 hello-react 就能看到正确的构建与引用方式。SDK 类型允许注册不代表每个 Host 页面都有对应 UI 消费者，Slot 支持范围见 [能力清单](CAPABILITIES.md)。
+Vite 项目给 TypeScript 加上 `vite/client` 类型（用于 SDK 的内联 CSS import）。具体参数以附带的 `.ts` / `.tsx` 源码为准；复制 hello-react 就能看到正确的构建与引用方式。SDK 类型允许注册不代表每个 Host 页面都有对应 UI 消费者，Slot 支持范围见 [能力清单](CAPABILITIES.md)。
 
 ## 版本与维护
 

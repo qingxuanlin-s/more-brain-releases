@@ -1,68 +1,80 @@
-"""把开发资料和真实 SDK 导出为公开仓库可直接使用的自包含目录。"""
+"""将指定 Host 仓库的公共 SDK 与开发中心导出到新的目录。"""
 
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
+import tomllib
 
 
 KIT = Path(__file__).resolve().parents[1]
-REPO = KIT.parents[1]
+PYTHON_IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc")
+KIT_IGNORED = shutil.ignore_patterns(
+    "node_modules", "__pycache__", ".venv", "out", "dist", ".DS_Store",
+)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, type=Path, help="不存在的输出目录")
+    parser.add_argument("--host-root", required=True, type=Path, help="More Brain Host 源码仓库根目录")
+    parser.add_argument("--output", required=True, type=Path, help="尚不存在的输出目录")
     args = parser.parse_args()
+    host = args.host_root.resolve()
     output = args.output.resolve()
-    python_sdk = REPO / "sdk/python"
-    client_sdk = REPO / "frontend/packages/plugin-sdk/src"
-    if not (python_sdk / "pyproject.toml").is_file() or not client_sdk.is_dir():
-        parser.error("只在 Host 源码仓库中导出；公开包已经附带 SDK，不需要再次导出")
+    python_sdk = host / "sdk/python"
+    python_package = python_sdk / "src/more_brain_plugin_sdk"
+    client_sdk = host / "frontend/packages/plugin-sdk/src"
+    if not (python_sdk / "pyproject.toml").is_file() or not (client_sdk / "index.ts").is_file():
+        parser.error("--host-root 必须包含 Python 和浏览器 SDK 源码")
     if output.exists() or output.is_relative_to(KIT):
         parser.error("输出目录必须尚不存在，且不能位于开发中心内部")
+
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=host, text=True).strip()
+    version = tomllib.loads((python_sdk / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    versions = runpy.run_path(str(python_package / "manifest.py"))
+    host_api = versions["HOST_API_VERSION"]
+    client_api = versions["CLIENT_SDK_API_VERSION"]
+
     target = output / "dev/plugin"
-    shutil.copytree(KIT, target, ignore=shutil.ignore_patterns(
-        "node_modules", "__pycache__", ".venv", "out", "dist"))
-    sdk_target = target / "sdk/python"
-    sdk_target.mkdir(parents=True)
-    shutil.copy2(python_sdk / "pyproject.toml", sdk_target / "pyproject.toml")
-    shutil.copytree(python_sdk / "src", sdk_target / "src", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    (sdk_target / "README.md").write_text(
-        "# More Brain Python SDK\n\n版本 1.0.0，Python 3.11+，无第三方运行依赖。"
+    target.mkdir(parents=True)
+    shutil.copy2(KIT / ".gitignore", target)
+    for document in KIT.glob("*.md"):
+        shutil.copy2(document, target)
+    for directory in ("demos", "tools"):
+        shutil.copytree(KIT / directory, target / directory, ignore=KIT_IGNORED)
+
+    sdk_target = target / "sdk"
+    python_target = sdk_target / "python"
+    client_target = sdk_target / "client"
+    python_target.mkdir(parents=True)
+    client_target.mkdir()
+    shutil.copy2(KIT / "sdk/README.md", sdk_target)
+    shutil.copy2(python_sdk / "pyproject.toml", python_target)
+    shutil.copytree(python_package, python_target / "src/more_brain_plugin_sdk", ignore=PYTHON_IGNORED)
+    (python_target / "README.md").write_text(
+        f"# More Brain Python SDK\n\n版本 {version}，要求 Python 3.11+，无第三方运行依赖。"
         "使用 `python -m pip install -e .` 安装。完整手册见 [开发中心](../../README.md)。\n",
-        encoding="utf-8")
-    shutil.copytree(client_sdk, target / "sdk/client")
-    (target / "sdk/client/package.json").write_text(json.dumps({
-        "name": "more-brain-plugin-sdk-source", "private": True, "type": "module",
-        "dependencies": {"@types/react": "19.0.8", "react": "19.1.0"},
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (target / "sdk/README.md").write_text(
-        "# 公共 SDK\n\n"
-        "- [Python SDK](python/)：Python 3.11+ 公共契约与静态校验 CLI。\n"
-        "- [浏览器 SDK](client/)：TypeScript / React 公共类型、协作工具与状态辅助。\n\n"
-        "安装、版本和使用方式见 [SDK 说明](../SDK.md)。\n", encoding="utf-8")
-    (target / "sdk/client/README.md").write_text(
-        "# 浏览器 TypeScript / React SDK\n\n"
-        "源码入口 `index.ts`，运行时模块标识 `@more-brain/plugin-sdk`。"
-        "先运行 `npm install` 安装源码的类型依赖。插件编译时读取本目录类型，"
-        "React / React DOM / SDK 保持 external，由 More Brain 的 import map 提供运行模块。\n\n"
-        "这不是 Node 服务端 SDK，也尚未承诺发布到 npm。"
-        "完整 API 与接入见 [SDK 说明](../../SDK.md) 和 [React demo](../../demos/hello-react/)。\n",
-        encoding="utf-8")
+        encoding="utf-8",
+    )
+    for name in ("README.md", "package.json", "package-lock.json"):
+        shutil.copy2(KIT / "sdk/client" / name, client_target)
+    for source in client_sdk.iterdir():
+        if source.is_file() and source.suffix in {".ts", ".tsx", ".css"}:
+            shutil.copy2(source, client_target)
     (target / "demos/hello-react/client/sdk.d.ts").write_text(
-        'export * from "../../../sdk/client/index";\n', encoding="utf-8")
-    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
-                              capture_output=True, text=True, check=True).stdout.strip()
+        'export * from "../../../sdk/client/index";\n', encoding="utf-8",
+    )
     (target / "SDK-SOURCE.md").write_text(
-        f"# SDK 来源\n\n导出时 Host 基线 commit：`{revision}`。\n\n"
-        "文件取自导出时工作区；如工作区有未提交改动，commit 不是完整内容标识。"
-        "公开发布前应复核目标 Host 和本包的一致性。SDK API 1.0.0。\n", encoding="utf-8")
+        f"# SDK 来源\n\nHost 源码基线：`{revision}`。\n\n"
+        f"Host API `{host_api}`，Client SDK API `{client_api}`，Python SDK `{version}`。\n\n"
+        "文件来自指定 Host 的工作区。如果 SDK 有未提交改动，commit 无法标识完整内容。"
+        "发布前请核对目标 Host、SDK 和文档中的 API 版本。\n",
+        encoding="utf-8",
+    )
     print(f"已导出：{target}")
-    print("未提交或推送 Git；请在仓外安装 SDK、构建 React、检查并打包后发布。")
 
 
 if __name__ == "__main__":

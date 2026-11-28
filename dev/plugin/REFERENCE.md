@@ -16,6 +16,7 @@ entrypoint = "plugin.py:create_plugin"
 host_api = ">=1.0,<2.0"
 isolation = "in-process"
 enabled_by_default = false
+supports_mobile = false
 
 [[provides]]
 kind = "example.echo"
@@ -38,6 +39,12 @@ slots = ["global.navigation", "global.workspace"]
 commands = ["my-plugin.refresh"]
 requires = []
 optional_requires = []
+
+[[client.pages]]
+view_id = "my-plugin"
+label = "我的插件"
+order = 500
+slot = "global.navigation"
 ```
 
 无 UI 时整个 `[client]` 省略，不要声明不存在的入口。没有服务依赖则省略对应数组表。Python 和客户端两个 requires 的语义不同。
@@ -52,6 +59,10 @@ optional_requires = []
 | plugin.host_api | 默认 >=1.0,<2.0；逗号连接比较范围，不支持任意 npm 的 ^/~ 写法 |
 | plugin.isolation | 默认 in-process；另一值 process 使用受限映射协议 |
 | plugin.enabled_by_default | 解析器默认 true；demo 明确 false，发布时应主动选择 |
+| plugin.supports_mobile | 默认 false；影响移动端管理列表和客户端入口，后端 Gateway 仍按接口权限和部署组合工作 |
+| settings.schema | 可选，包内 JSON Schema 路径 |
+| plugin.icon | 可选，包内 SVG 路径，也可用 `[ui].icon` |
+| prerequisites[] | 可选外部前置条件；`command` 需要 `check_cmd`，`config` 需要 `config_key`；命令检查可声明 `verify_cmd` 和 `install_methods[]` |
 | provides[].kind/name/api | Capability 键，api 正整数；actual provide 必须完全匹配 |
 | provides[].exclusive | 可选，常用 true；不是授权声明；当前不支持同 key 多 provider 选择 |
 | requires[].kind/name/api | 依赖的能力键，不是插件 ID |
@@ -63,6 +74,7 @@ optional_requires = []
 | client.slots | 当前允许的 Slot，无重复；完整表见能力清单 |
 | client.commands | 自己注册的命令 ID，无重复；建议 plugin-id.command |
 | client.requires / optional_requires | 客户端插件 ID 数组，不能互相重复；不是 Capability |
+| client.pages[] | 懒加载工作区入口；填写唯一 `view_id`、`label`、可选整数 `order`（默认 500）及 `slot`（默认 `global.navigation`）。要求声明该导航 Slot 和 `global.workspace` |
 
 解析器目前不严格拒绝所有未知键，所以不要用“清单校验通过”证明一个自行增加的字段生效。例如 `runtime="node"` 不会带来 Node 后端支持。`[ui] icon` 是部分旧导航读取 SVG 的附加元数据，不是新的 React 挂载系统。
 
@@ -134,6 +146,8 @@ import type { ClientPlugin, PluginContext, PluginPanelProps } from "@more-brain/
 | resources | read<T>(key,load:(signal)=>Promise<T>): Promise<T>；invalidate(key) |
 | scope | signal；add(cleanup): () => void；dispose(): Promise<void>（通常由宿主调用） |
 | dock | activate(id)、close(id) |
+| notices | Client SDK ≥1.4，`show(message, level?)`；等级 `info/success/warning/error`，警告和错误由用户关闭 |
+| AgentProfileEditorProps | Client SDK ≥1.6，`context`、`profileId`（新角色为 null）、`character`、`runtime`、`setSettings(value)` |
 | recovery | get<T>(contextKey,schemaVersion)、set<T>(contextKey,schemaVersion,value)、clear(contextKey) |
 
 `scope.add()` 返回的是取消注册该 cleanup 的函数，不能假定调用它会立即执行 cleanup。具体语义以当前 SDK/运行时实现为准。
@@ -198,6 +212,6 @@ Profile 最小结构示意：
 | python tools/check.py | import 并检查本资料包的可信 demo，React 未构建可跳过 |
 | python tools/check.py --require-client | 所有 demo 必须已具备声明制品；依赖顺序/工厂/prepare/health/handler/映射冒烟检查 |
 | python tools/pack.py DIR [--output DIR] [--include RELPATH] | 白名单制品 ZIP、解压再静态验证、生成 SHA256；不安装依赖、不启用插件 |
-| python tools/export.py --output DIR | 仅 Host 源码环境：导出资料 + 两种真实 SDK，不推送 Git |
+| python tools/export.py --host-root HOST --output DIR | 从指定 Host 仓库导出开发资料和两类公共 SDK |
 
 工具不代替真实 Host 的 Registry、Gateway、React 挂载、子进程 launcher 和目标桌面版验收。默认 pack 包含 plugin.toml / plugin.py / dist / src / templates / assets / vendor / README.md / LICENSE / requirements-vendor.txt；非默认入口或其他运行文件显式 --include。

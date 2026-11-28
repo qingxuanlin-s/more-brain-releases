@@ -14,16 +14,20 @@ _PLUGIN_ID = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 _CLIENT_COMMAND_ID = re.compile(r"^[a-z][a-z0-9-]{0,62}(?:\.[a-z][a-z0-9-]{0,62})*$")
 _SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 _HOST_API_CLAUSE = re.compile(r"^(>=|<=|>|<|==|=)?\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?$")
-HOST_API_VERSION = "1.0.0"
-_HOST_API_TUPLE = (1, 0, 0)
-CLIENT_SDK_API_VERSION = "1.0.0"
-_CLIENT_SDK_API_TUPLE = (1, 0, 0)
+HOST_API_VERSION = "1.3.0"
+_HOST_API_TUPLE = (1, 3, 0)
+CLIENT_SDK_API_VERSION = "1.6.0"
+_CLIENT_SDK_API_TUPLE = (1, 6, 0)
+_CLIENT_PAGE_NAVIGATION_SLOTS = frozenset({"global.navigation", "roundtable.toolbar.v1"})
 _CLIENT_SLOTS = frozenset({
-    "global.navigation", "global.workspace", "right-dock.tabs", "right-dock.panel", "global-overlay",
+    "global.workspace", "right-dock.tabs", "right-dock.panel", "global-overlay",
     # 回合「执行明细」表面：插件按 Runtime 认领，宿主只做匹配与挂载。
     "execution-detail.panel",
     "roundtable.workbench",
-})
+    "composer.input.v1",
+    "composer.preview.v1",
+    "agent.profile-editor.v1",
+}) | _CLIENT_PAGE_NAVIGATION_SLOTS
 
 
 class ManifestError(ValueError):
@@ -40,6 +44,14 @@ class CapabilityDeclaration:
 
 
 @dataclass(frozen=True, slots=True)
+class ClientPage:
+    view_id: str
+    label: str
+    order: int = 500
+    slot: str = "global.navigation"
+
+
+@dataclass(frozen=True, slots=True)
 class ClientManifest:
     """同源、可信 React 客户端制品的静态声明。"""
 
@@ -51,6 +63,27 @@ class ClientManifest:
     commands: tuple[str, ...]
     requires: tuple[str, ...] = ()
     optional_requires: tuple[str, ...] = ()
+    pages: tuple[ClientPage, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PrerequisiteInstallMethod:
+    id: str
+    label: str
+    cmd: str
+
+
+@dataclass(frozen=True, slots=True)
+class PrerequisiteDeclaration:
+    id: str
+    kind: str
+    label: str
+    required: bool = True
+    description: str = ""
+    check_cmd: str = ""
+    verify_cmd: str = ""
+    install_methods: tuple[PrerequisiteInstallMethod, ...] = ()
+    config_key: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +98,11 @@ class PluginManifest:
     description: str
     provides: tuple[CapabilityDeclaration, ...] = ()
     requires: tuple[CapabilityDeclaration, ...] = ()
+    prerequisites: tuple[PrerequisiteDeclaration, ...] = ()
     client: ClientManifest | None = None
+    settings_schema: str | None = None
+    icon: str | None = None
+    supports_mobile: bool = False
 
 
 def _text(value: object, field: str) -> str:
@@ -205,6 +242,26 @@ def _client_manifest(value: object) -> ClientManifest | None:
     optional_requires = _client_plugin_ids(value.get("optional_requires"), "client.optional_requires")
     if set(requires) & set(optional_requires):
         raise ManifestError("client.requires 与 client.optional_requires 不能重复")
+    raw_pages = value.get("pages", [])
+    if not isinstance(raw_pages, list):
+        raise ManifestError("client.pages 必须是数组")
+    pages: list[ClientPage] = []
+    for page in raw_pages:
+        if not isinstance(page, Mapping):
+            raise ManifestError("client.pages 每项必须是对象")
+        view_id = page.get("view_id")
+        label = page.get("label")
+        order = page.get("order", 500)
+        slot = page.get("slot", "global.navigation")
+        if (not isinstance(view_id, str) or not _PLUGIN_ID.fullmatch(view_id)
+                or not isinstance(label, str) or not label.strip() or type(order) is not int):
+            raise ManifestError("client.pages 需要合法的 view_id、label 和整数 order")
+        if not isinstance(slot, str) or slot not in _CLIENT_PAGE_NAVIGATION_SLOTS or slot not in slots:
+            raise ManifestError("client.pages.slot 需要已声明的导航 Slot")
+        pages.append(ClientPage(view_id, label.strip(), order, slot))
+    if pages and (len({page.view_id for page in pages}) != len(pages)
+                  or "global.workspace" not in slots):
+        raise ManifestError("client.pages 需要唯一 view_id 及导航和工作台 Slot")
     return ClientManifest(
         entry=_client_artifact_path(value.get("entry"), "client.entry", suffix=".js"),
         styles=parsed_styles,
@@ -217,7 +274,71 @@ def _client_manifest(value: object) -> ClientManifest | None:
         commands=tuple(commands),
         requires=requires,
         optional_requires=optional_requires,
+        pages=tuple(pages),
     )
+
+
+def _prerequisites(value: object) -> tuple[PrerequisiteDeclaration, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ManifestError("prerequisites 必须是数组")
+    result: list[PrerequisiteDeclaration] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, Mapping):
+            raise ManifestError("prerequisites 项必须是对象")
+        prereq_id = _text(item.get("id"), "prerequisites.id")
+        if not _PLUGIN_ID.fullmatch(prereq_id):
+            raise ManifestError("prerequisites.id 必须是小写字母开头的 kebab-case")
+        if prereq_id in seen:
+            raise ManifestError(f"prerequisites.id 重复：{prereq_id}")
+        seen.add(prereq_id)
+        kind = _text(item.get("kind", "command"), "prerequisites.kind")
+        if kind not in {"command", "config"}:
+            raise ManifestError("prerequisites.kind 只能是 command 或 config")
+        label = _text(item.get("label"), "prerequisites.label")
+        required = bool(item.get("required", True))
+        description = str(item.get("description", "")).strip()
+        check_cmd = str(item.get("check_cmd", "")).strip()
+        verify_cmd = str(item.get("verify_cmd", "")).strip() or check_cmd
+        config_key = str(item.get("config_key", "")).strip()
+        if kind == "command" and not check_cmd:
+            raise ManifestError(f"prerequisites.{prereq_id} 缺少 check_cmd")
+        if kind == "config" and not config_key:
+            raise ManifestError(f"prerequisites.{prereq_id} 缺少 config_key")
+        raw_methods = item.get("install_methods")
+        if raw_methods is None and isinstance(item.get("install"), Mapping):
+            raw_methods = item["install"].get("methods")
+        methods: list[PrerequisiteInstallMethod] = []
+        if raw_methods is not None:
+            if not isinstance(raw_methods, list):
+                raise ManifestError(f"prerequisites.{prereq_id}.install_methods 必须是数组")
+            seen_methods: set[str] = set()
+            for method in raw_methods:
+                if not isinstance(method, Mapping):
+                    raise ManifestError("install_methods 项必须是对象")
+                method_id = _text(method.get("id"), "install_methods.id")
+                if method_id in seen_methods:
+                    raise ManifestError(f"install_methods.id 重复：{method_id}")
+                seen_methods.add(method_id)
+                methods.append(PrerequisiteInstallMethod(
+                    id=method_id,
+                    label=_text(method.get("label"), "install_methods.label"),
+                    cmd=_text(method.get("cmd"), "install_methods.cmd"),
+                ))
+        result.append(PrerequisiteDeclaration(
+            id=prereq_id,
+            kind=kind,
+            label=label,
+            required=required,
+            description=description,
+            check_cmd=check_cmd,
+            verify_cmd=verify_cmd,
+            install_methods=tuple(methods),
+            config_key=config_key,
+        ))
+    return tuple(result)
 
 
 def parse_manifest(data: Mapping[str, Any]) -> PluginManifest:
@@ -234,6 +355,30 @@ def parse_manifest(data: Mapping[str, Any]) -> PluginManifest:
     isolation = str(plugin.get("isolation", "in-process"))
     if isolation not in {"in-process", "process"}:
         raise ManifestError("plugin.isolation 只能是 in-process 或 process")
+    settings_schema = None
+    supports_mobile = plugin.get("supports_mobile", False)
+    if type(supports_mobile) is not bool:
+        raise ManifestError("plugin.supports_mobile 必须是布尔值")
+    if (settings := data.get("settings")) is not None:
+        if not isinstance(settings, Mapping):
+            raise ManifestError("[settings] 必须是对象")
+        settings_schema = _text(settings.get("schema", ""), "settings.schema")
+        path = PurePosixPath(settings_schema)
+        if path.is_absolute() or ".." in path.parts or "\\" in settings_schema or not settings_schema.endswith(".json"):
+            raise ManifestError("settings.schema 必须指向插件目录内的 JSON 文件")
+    icon = None
+    raw_ui = data.get("ui")
+    if raw_ui is not None:
+        if not isinstance(raw_ui, Mapping):
+            raise ManifestError("[ui] 必须是对象")
+        if "icon" in raw_ui and raw_ui.get("icon") is not None:
+            icon = _text(raw_ui.get("icon"), "ui.icon")
+    elif "icon" in plugin and plugin.get("icon") is not None:
+        icon = _text(plugin.get("icon"), "plugin.icon")
+    if icon is not None:
+        icon_path = PurePosixPath(icon)
+        if icon_path.is_absolute() or ".." in icon_path.parts or "\\" in icon or not icon.endswith(".svg"):
+            raise ManifestError("icon 必须指向插件目录内的 SVG 文件")
     return PluginManifest(
         plugin_id=plugin_id,
         name=_text(plugin.get("name", plugin_id), "plugin.name"),
@@ -245,7 +390,11 @@ def parse_manifest(data: Mapping[str, Any]) -> PluginManifest:
         description=str(plugin.get("description", "")).strip(),
         provides=_capabilities(data.get("provides"), "provides"),
         requires=_capabilities(data.get("requires"), "requires"),
+        prerequisites=_prerequisites(data.get("prerequisites")),
         client=_client_manifest(data.get("client")),
+        settings_schema=settings_schema,
+        icon=icon,
+        supports_mobile=supports_mobile,
     )
 
 
